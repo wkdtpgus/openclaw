@@ -28,6 +28,12 @@ export type EmbeddedPiSubscribeState = {
   toolSummaryById: Set<string>;
   lastToolError?: ToolErrorSummary;
 
+  /** Tracks consecutive failures per tool+error key within a single run.
+   *  Used to detect repeated tool failures and stop the LLM from retrying. */
+  toolErrorCounts: Map<string, number>;
+  /** Tool names that have been "disabled" for this run due to repeated failures. */
+  disabledTools: Set<string>;
+
   blockReplyBreak: "text_end" | "message_end";
   reasoningMode: ReasoningLevel;
   includeReasoning: boolean;

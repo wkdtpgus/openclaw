@@ -172,6 +172,29 @@ export function handleToolExecutionEnd(
       meta,
       error: errorMessage,
     };
+
+    // Track repeated tool failures within a single run. When the same tool fails
+    // with the same error multiple times, the LLM tends to loop — retrying the
+    // same call and repeating the same explanation. Mark the tool as "disabled"
+    // so downstream can inject a system hint telling the LLM to move on.
+    const errorKey = `${toolName}::${errorMessage ?? "unknown"}`;
+    const prevCount = ctx.state.toolErrorCounts.get(errorKey) ?? 0;
+    const newCount = prevCount + 1;
+    ctx.state.toolErrorCounts.set(errorKey, newCount);
+    if (newCount >= 2 && !ctx.state.disabledTools.has(toolName)) {
+      ctx.state.disabledTools.add(toolName);
+      ctx.log.warn(
+        `repeated tool failure detected: tool=${toolName} error="${errorMessage ?? "unknown"}" count=${newCount} — marking as disabled for this run`,
+      );
+    }
+  } else {
+    // On success, clear any accumulated error count for this tool.
+    for (const key of ctx.state.toolErrorCounts.keys()) {
+      if (key.startsWith(`${toolName}::`)) {
+        ctx.state.toolErrorCounts.delete(key);
+      }
+    }
+    ctx.state.disabledTools.delete(toolName);
   }
 
   // Commit messaging tool text on success, discard on error.

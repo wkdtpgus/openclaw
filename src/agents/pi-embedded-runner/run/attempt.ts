@@ -67,7 +67,11 @@ import {
   sanitizeSessionHistory,
   sanitizeToolsForGoogle,
 } from "../google.js";
-import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
+import {
+  collapseRepeatedToolFailures,
+  getDmHistoryLimitFromSessionKey,
+  limitHistoryTurns,
+} from "../history.js";
 import { log } from "../logger.js";
 import { buildModelAliasLines } from "../model.js";
 import {
@@ -443,9 +447,15 @@ export async function runEmbeddedAttempt(
         model: params.model,
       });
 
+      // Shared mutable Set: the subscribe handler adds tool names here when
+      // repeated failures are detected; the tool adapter reads it to short-circuit
+      // calls, breaking retry loops within a single agent turn.
+      const disabledTools = new Set<string>();
+
       const { builtInTools, customTools } = splitSdkTools({
         tools,
         sandboxEnabled: !!sandbox?.enabled,
+        disabledTools,
       });
 
       // Add client tools (OpenResponses hosted tools) to customTools
@@ -554,9 +564,13 @@ export async function runEmbeddedAttempt(
           validated,
           getDmHistoryLimitFromSessionKey(params.sessionKey, params.config),
         );
-        cacheTrace?.recordStage("session:limited", { messages: limited });
-        if (limited.length > 0) {
-          activeSession.agent.replaceMessages(limited);
+        // Collapse consecutive duplicate tool failures (e.g. missing API key)
+        // to prevent the LLM from seeing a long chain of identical failed attempts
+        // and continuing the pattern.
+        const collapsed = collapseRepeatedToolFailures(limited);
+        cacheTrace?.recordStage("session:limited", { messages: collapsed });
+        if (collapsed.length > 0) {
+          activeSession.agent.replaceMessages(collapsed);
         }
       } catch (err) {
         sessionManager.flushPendingToolResults?.();
@@ -633,6 +647,7 @@ export async function runEmbeddedAttempt(
         onAssistantMessageStart: params.onAssistantMessageStart,
         onAgentEvent: params.onAgentEvent,
         enforceFinalTag: params.enforceFinalTag,
+        disabledTools,
       });
 
       const {

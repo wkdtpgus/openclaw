@@ -31,6 +31,10 @@ export type SubscribeEmbeddedPiSessionParams = {
   onAssistantMessageStart?: () => void | Promise<void>;
   onAgentEvent?: (evt: { stream: string; data: Record<string, unknown> }) => void | Promise<void>;
   enforceFinalTag?: boolean;
+  /** Shared mutable Set — the subscribe handler adds tool names here when repeated
+   *  failures are detected. The tool execution adapter reads the same Set to
+   *  short-circuit calls, breaking the retry loop within a single agent turn. */
+  disabledTools?: Set<string>;
 };
 
 export type { BlockReplyChunking } from "./pi-embedded-block-chunker.js";

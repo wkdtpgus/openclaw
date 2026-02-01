@@ -23,7 +23,15 @@ function describeToolExecutionError(err: unknown): {
   return { message: String(err) };
 }
 
-export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
+export function toToolDefinitions(
+  tools: AnyAgentTool[],
+  options?: {
+    /** Live reference to a Set of tool names that should be short-circuited.
+     *  Checked on every tool call so additions take effect immediately. */
+    disabledTools?: Set<string>;
+  },
+): ToolDefinition[] {
+  const disabledTools = options?.disabledTools;
   return tools.map((tool) => {
     const name = tool.name || "tool";
     const normalizedName = normalizeToolName(name);
@@ -40,6 +48,16 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
         _ctx,
         signal,
       ): Promise<AgentToolResult<unknown>> => {
+        // Short-circuit tools that have failed repeatedly in this run.
+        // Returns an explicit "do not retry" message so the LLM stops looping.
+        if (disabledTools?.has(normalizedName)) {
+          return jsonResult({
+            status: "error",
+            tool: normalizedName,
+            error: `The "${normalizedName}" tool has failed repeatedly with the same error and is temporarily unavailable. Do NOT call this tool again. Respond to the user without it — acknowledge that the tool is not working and offer alternative help.`,
+          });
+        }
+
         // KNOWN: pi-coding-agent `ToolDefinition.execute` has a different signature/order
         // than pi-agent-core `AgentTool.execute`. This adapter keeps our existing tools intact.
         try {
